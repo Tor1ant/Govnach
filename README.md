@@ -30,6 +30,20 @@ This is a Kotlin Multiplatform project targeting Android, Desktop (JVM).
 в [MainActivity](androidApp/src/main/kotlin/com/github/tor1ant/govnach/MainActivity.kt), поэтому back
 возвращает с доски/треда, а не закрывает приложение.
 
+### Прокрутка треда
+
+В длинном треде листать до нужного поста руками долго, поэтому справа внизу ленты висят две
+круглые кнопки — [ThreadScrollButtons](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/ui/ThreadScroll.kt):
+
+- короткое нажатие сдвигает ленту на один экран (высота вьюпорта минус 24dp перекрытия, чтобы
+  строка на границе двух экранов не терялась) — плавно, за 220 мс;
+- удержание уводит к краю треда: ↑ — в ОП-пост, ↓ — к последнему посту. Ближний край
+  доезжает с анимацией, далёкий прыгает сразу: `animateScrollToItem` идёт кусками по 2500dp,
+  и на сотне постов «прыжок в конец» превращался в секунды мельтешения.
+
+Кнопка направления, куда листать уже некуда, гаснет (alpha 0.38) и не ловит нажатия — в начале
+треда это ↑, в конце ↓. Сама стопка скрыта, пока тред помещается в экран целиком.
+
 ### Апи
 
 Клиент генерируется из [openapi/api.yml](openapi/api.yml) задачей `:shared:openApiGenerate`, руки
@@ -190,6 +204,8 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 - Android tests: `./gradlew :shared:testAndroidHostTest`
 - Desktop tests: `./gradlew :shared:desktopAppTest` — в них есть офлайн проверка черновика поста по
   настройкам доски ([PostingValidationTest](shared/src/desktopAppTest/kotlin/com/github/tor1ant/govnach/PostingValidationTest.kt)).
+  Логика кнопок прокрутки треда проверяется без Compose —
+  [ThreadScrollTest](shared/src/commonTest/kotlin/com/github/tor1ant/govnach/ui/ThreadScrollTest.kt).
 - Прогон по реальному апи двача (обращается в сеть, по умолчанию пропускается):
   `GOVNACH_API_TEST=1 ./gradlew :shared:desktopAppTest`
 - Живая проверка взрослых досок — список, треды, посты и выдача emoji капчи, без постинга:

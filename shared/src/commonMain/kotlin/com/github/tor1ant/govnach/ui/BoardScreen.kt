@@ -15,6 +15,9 @@ import com.github.tor1ant.govnach.client.isAdult
 import com.github.tor1ant.govnach.ui.model.BoardViewModel
 import com.github.tor1ant.govnach.ui.media.FileKind
 import com.github.tor1ant.govnach.ui.media.FileThumb
+import com.github.tor1ant.govnach.ui.media.MediaViewer
+import com.github.tor1ant.govnach.ui.media.MediaViewerRequest
+import org.openapitools.client.models.FileModel
 import com.github.tor1ant.govnach.ui.search.AppSearchBar
 import com.github.tor1ant.govnach.ui.search.HighlightedText
 import com.github.tor1ant.govnach.ui.search.SearchActionButton
@@ -54,6 +57,7 @@ fun BoardScreen(
     var query by remember(board.id) { mutableStateOf("") }
 
     val terms = searchTerms(query)
+    var viewing by remember(board.id) { mutableStateOf<Pair<ThreadPreview, FileModel>?>(null) }
     // Треды уже загружены вьюмоделью: фильтр идёт по памяти и в сеть не ходит.
     val threads = if (terms.isEmpty()) {
         uiState.threads
@@ -159,11 +163,26 @@ fun BoardScreen(
                                 onClick = {
                                     closeSearch()
                                     onThreadClick(thread)
+                                },
+                                onFileClick = { file ->
+                                    closeSearch()
+                                    viewing = thread to file
                                 }
                             )
                         }
                     }
                 }
+            }
+
+            viewing?.let { (thread, file) ->
+                MediaViewer(
+                    request = MediaViewerRequest(
+                        file,
+                        pageUrl = "https://2ch.hk/${thread.board}/res/${thread.num}.html"
+                    ),
+                    onDismiss = { viewing = null },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }
@@ -177,7 +196,8 @@ fun BoardScreen(
 fun ThreadCard(
     thread: ThreadPreview,
     onClick: () -> Unit,
-    terms: List<String> = emptyList()
+    terms: List<String> = emptyList(),
+    onFileClick: ((FileModel) -> Unit)? = null
 ) {
     val comment = thread.comment.htmlToPlainText()
 
@@ -217,7 +237,10 @@ fun ThreadCard(
                 ThreadBadges(thread)
             }
 
-            ThreadOpThumbs(thread = thread, onClick = onClick)
+            ThreadOpThumbs(
+                thread = thread,
+                onFileClick = onFileClick ?: { _ -> onClick() }
+            )
 
             if (comment.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -257,7 +280,7 @@ fun ThreadCard(
  * Превью медиаконтента ОП-поста треда: картинки и видео рисует превью.
  */
 @Composable
-private fun ThreadOpThumbs(thread: ThreadPreview, onClick: () -> Unit) {
+private fun ThreadOpThumbs(thread: ThreadPreview, onFileClick: (FileModel) -> Unit) {
     val thumbs = thread.files.orEmpty().filter {
         val kind = it.kind()
         kind == FileKind.Image || kind == FileKind.Video
@@ -271,7 +294,7 @@ private fun ThreadOpThumbs(thread: ThreadPreview, onClick: () -> Unit) {
         thumbs.take(3).forEach { file ->
             FileThumb(
                 file = file,
-                onClick = onClick,
+                onClick = { onFileClick(file) },
                 maxThumbWidth = 140f,
                 maxThumbHeight = 100f
             )
