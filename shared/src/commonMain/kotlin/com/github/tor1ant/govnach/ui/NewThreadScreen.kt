@@ -10,6 +10,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.tor1ant.govnach.client.Client
 import com.github.tor1ant.govnach.ui.model.NewThreadViewModel
+import com.github.tor1ant.govnach.ui.model.ReplyTracker
 import org.koin.compose.koinInject
 import org.openapitools.client.models.Board
 
@@ -27,6 +28,7 @@ fun NewThreadScreen(
     onBack: () -> Unit
 ) {
     val client: Client = koinInject()
+    val replyTracker: ReplyTracker = koinInject()
     val viewModel = remember(board.id) { NewThreadViewModel(client) }
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -44,6 +46,7 @@ fun NewThreadScreen(
                 val subject = uiState.createdSubject
 
                 snackbarHostState.showSnackbar("Тред создан: № $threadNum")
+                replyTracker.record(board = board, threadNum = threadNum ?: return@LaunchedEffect, subject = subject.orEmpty())
                 comment = ""
                 viewModel.consumePostResult()
 

@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,6 +34,7 @@ import com.github.tor1ant.govnach.ui.media.formatSizeKb
 import com.github.tor1ant.govnach.ui.media.kind
 import com.github.tor1ant.govnach.ui.media.mediaPlatformContext
 import com.github.tor1ant.govnach.ui.model.ThreadViewModel
+import com.github.tor1ant.govnach.ui.model.ReplyTracker
 import com.github.tor1ant.govnach.ui.util.htmlToPlainText
 import com.github.tor1ant.govnach.client.Client
 import org.koin.compose.koinInject
@@ -60,9 +62,12 @@ fun ThreadScreen(
     val mediaOpener: PlatformMediaOpener = koinInject()
     val mediaContext = mediaPlatformContext
     val client: Client = koinInject()
+    val replyTracker: ReplyTracker = koinInject()
     val viewModel = remember(boardId, threadNum) { ThreadViewModel(client, boardId = boardId, threadNum = threadNum) }
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    // Позиция ленты: кнопки прокрутки справа листают именно её, а не всю страницу.
+    val listState = rememberLazyListState()
 
     var comment by remember(boardId, threadNum) { mutableStateOf("") }
     val commentFocus = remember { FocusRequester() }
@@ -104,6 +109,7 @@ fun ThreadScreen(
         when {
             uiState.postedNum != null -> {
                 snackbarHostState.showSnackbar("Ответ опубликован: № ${uiState.postedNum}")
+                replyTracker.record(board = board, threadNum = threadNum, subject = threadSubject)
                 comment = ""
                 viewModel.consumePostResult()
             }
@@ -184,6 +190,7 @@ fun ThreadScreen(
 
                             else -> {
                                 LazyColumn(
+                                    state = listState,
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -210,6 +217,18 @@ fun ThreadScreen(
                                     }
                                 }
                             }
+                        }
+
+                        // Кнопки прокрутки поверх ленты: в длинном треде до нужного поста
+                        // иначе пришлось бы тянуть пальцем/колесом весь тред. Стоят внизу
+                        // справа — там под ними край последнего поста, а не середина текста.
+                        if (listState.canScrollBackward || listState.canScrollForward) {
+                            ThreadScrollButtons(
+                                listState = listState,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 12.dp, bottom = 12.dp)
+                            )
                         }
                     }
 

@@ -91,22 +91,6 @@ fun VideoPlayer(
 
     var controlsVisible by remember { mutableStateOf(true) }
 
-    // Метаданные — платформенный тип: на Android он приходит nullable, на desktop — нет.
-    val videoWidth = playerState.metadata.width ?: 0
-    val videoHeight = playerState.metadata.height ?: 0
-    LaunchedEffect(videoWidth, videoHeight) {
-        if (videoWidth > 0 && videoHeight > 0) {
-            onVideoSize?.invoke(videoWidth, videoHeight)
-        }
-    }
-
-    LaunchedEffect(controlsVisible, playerState.isPlaying) {
-        if (controlsVisible && playerState.isPlaying) {
-            delay(CONTROLS_HIDE_DELAY_MS)
-            controlsVisible = false
-        }
-    }
-
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -118,44 +102,87 @@ fun VideoPlayer(
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
             overlay = {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Тап по видео показывает/скрывает контролы, как в обычном плеере.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(Unit) {
-                                detectTapGestures { controlsVisible = !controlsVisible }
-                            }
-                    )
-
-                    if (playerState.isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.align(Alignment.Center).size(28.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White
-                        )
-                    }
-
-                    playerState.error?.let { error ->
-                        Text(
-                            text = errorMessage(error),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(24.dp)
-                        )
-                    }
-
-                    if (controlsVisible) {
-                        PlayerControls(
-                            playerState = playerState,
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                        )
-                    }
-                }
+                // Все чтения состояния плеера — в подкомпозаблах, чтобы корень
+                // не перерисовывался каждый кадр.
+                VideoSizeReporter(playerState, onVideoSize)
+                PlayerOverlay(
+                    playerState = playerState,
+                    controlsVisible = controlsVisible,
+                    onTap = { controlsVisible = !controlsVisible },
+                    onHide = { controlsVisible = false }
+                )
             }
         )
+    }
+}
+
+/**
+ * Метаданные — платформенный тип: на Android он приходит nullable, на desktop — нет.
+ * Живёт отдельно, чтобы кадровый трекер не дёргал корневой контейнер.
+ */
+@Composable
+private fun VideoSizeReporter(
+    playerState: VideoPlayerState,
+    onVideoSize: ((Int, Int) -> Unit)?
+) {
+    val videoWidth = playerState.metadata.width ?: 0
+    val videoHeight = playerState.metadata.height ?: 0
+    LaunchedEffect(videoWidth, videoHeight) {
+        if (videoWidth > 0 && videoHeight > 0) {
+            onVideoSize?.invoke(videoWidth, videoHeight)
+        }
+    }
+}
+
+@Composable
+private fun PlayerOverlay(
+    playerState: VideoPlayerState,
+    controlsVisible: Boolean,
+    onTap: () -> Unit,
+    onHide: () -> Unit
+) {
+    LaunchedEffect(controlsVisible, playerState.isPlaying) {
+        if (controlsVisible && playerState.isPlaying) {
+            delay(CONTROLS_HIDE_DELAY_MS)
+            onHide()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Тап по видео показывает/скрывает контролы, как в обычном плеере.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures { onTap() }
+                }
+        )
+
+        if (playerState.isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.Center).size(28.dp),
+                strokeWidth = 2.dp,
+                color = Color.White
+            )
+        }
+
+        playerState.error?.let { error ->
+            Text(
+                text = errorMessage(error),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+            )
+        }
+
+        if (controlsVisible) {
+            PlayerControls(
+                playerState = playerState,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
     }
 }
 
@@ -185,29 +212,9 @@ private fun PlayerControls(
                 if (playerState.isPlaying) drawPauseIcon() else drawPlayIcon()
             }
 
-            Text(
-                text = playerState.positionText,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White
-            )
-
-            Slider(
-                value = playerState.sliderPos,
-                onValueChange = { playerState.seekStart(it) },
-                onValueChangeFinished = { playerState.seekFinished() },
-                valueRange = 0f..1000f,
-                enabled = playerState.duration > 0.0,
-                colors = playerSliderColors(),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp)
-            )
-
-            Text(
-                text = playerState.durationText,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White
-            )
+            // Перерисовывается каждый кадр — вынесено в отдельный подкомпозабл,
+            // чтобы остальные контролы не перерисовывались ради ползунка.
+            SeekBar(playerState, Modifier.weight(1f).padding(horizontal = 8.dp))
 
             if (showVolume) {
                 Spacer(Modifier.width(4.dp))
@@ -233,6 +240,33 @@ private fun PlayerControls(
                 drawFullscreenIcon()
             }
         }
+    }
+}
+
+@Composable
+private fun SeekBar(playerState: VideoPlayerState, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = playerState.positionText,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White
+        )
+
+        Slider(
+            value = playerState.sliderPos,
+            onValueChange = { playerState.seekStart(it) },
+            onValueChangeFinished = { playerState.seekFinished() },
+            valueRange = 0f..1000f,
+            enabled = playerState.duration > 0.0,
+            colors = playerSliderColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Text(
+            text = playerState.durationText,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White
+        )
     }
 }
 

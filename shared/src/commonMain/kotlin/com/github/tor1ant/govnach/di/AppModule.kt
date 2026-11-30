@@ -12,6 +12,7 @@ import com.github.tor1ant.govnach.ui.media.MediaSourceResolver
 import com.github.tor1ant.govnach.ui.media.MediaUrlResolver
 import com.github.tor1ant.govnach.ui.media.platformMediaOpener
 import com.github.tor1ant.govnach.ui.model.HomeViewModel
+import com.github.tor1ant.govnach.ui.model.ReplyTracker
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -94,4 +95,5 @@ val appModule = module {
     single { AppLog() }
     single { Client(get(), get(), get()) }
     single { HomeViewModel(client = get()) }
+    single { ReplyTracker() }
 }
