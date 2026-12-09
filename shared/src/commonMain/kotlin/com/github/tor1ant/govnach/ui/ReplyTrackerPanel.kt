@@ -39,6 +39,7 @@ import com.github.tor1ant.govnach.ui.media.FileThumb
 import com.github.tor1ant.govnach.ui.media.MediaViewer
 import com.github.tor1ant.govnach.ui.media.MediaViewerRequest
 import com.github.tor1ant.govnach.ui.media.kind
+import com.github.tor1ant.govnach.ui.model.PollResult
 import com.github.tor1ant.govnach.ui.model.TrackedThread
 import org.koin.compose.koinInject
 import org.openapitools.client.models.FileModel
@@ -62,12 +63,22 @@ fun ReplyTrackerPanel(
     threads: List<TrackedThread>,
     onOpenThread: (TrackedThread) -> Unit,
     onRemove: (TrackedThread) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /**
+     * Итог последнего фонового опроса. Пусто — опрос ещё не проходил.
+     * Показываем внизу панели, чтобы молчание было отличимо от поломки.
+     */
+    lastPoll: PollResult? = null,
+    /** Идёт ли опрос прямо сейчас — «проверяю…». */
+    isPolling: Boolean = false
 ) {
     if (threads.isEmpty()) return
 
     var expanded by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<TrackedFile?>(null) }
+
+    // Непрочитанные ответы по всем тредам — для чипа внизу.
+    val totalUnread = threads.sumOf { it.unreadCount }
 
     val client: Client = koinInject()
     // Превью ОП-постов: трекер хранит только номера, превью берём из каталога доски.
@@ -159,6 +170,25 @@ fun ReplyTrackerPanel(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
+
+                                        // Непрочитанные ответы: видно, в каком треде есть новое.
+                                        if (item.unreadCount > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(
+                                                        MaterialTheme.colorScheme.primary,
+                                                        RoundedCornerShape(10.dp)
+                                                    )
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = item.unreadCount.toString(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimary
+                                                )
+                                            }
+                                        }
+
                                         Text(
                                             text = "✕",
                                             style = MaterialTheme.typography.labelMedium,
@@ -186,6 +216,19 @@ fun ReplyTrackerPanel(
                                 }
                             }
                         }
+
+                        // Состояние фонового опроса: без него молчание панели
+                        // неотличимо от «опрос не работает».
+                        Text(
+                            text = pollStatusText(lastPoll, isPolling),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (lastPoll?.allFailed == true) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                        )
                     }
                 }
             }
@@ -193,15 +236,35 @@ fun ReplyTrackerPanel(
             Box(
                 modifier = Modifier
                     .shadow(3.dp, RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(20.dp))
+                    .background(
+                        // Есть непрочитанное — чип горит цветом акцента, иначе спокойный.
+                        if (totalUnread > 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        RoundedCornerShape(20.dp)
+                    )
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
                     .clickable { expanded = !expanded }
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = "✔ ${threads.size}",
+                    // «✔ 3» — тредов; «✔ 3 · 5» — ещё и сколько непрочитанных ответов.
+                    text = buildString {
+                        append("✔ ")
+                        append(threads.size)
+                        if (totalUnread > 0) {
+                            append(" · ")
+                            append(totalUnread)
+                        }
+                    },
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                    color = if (totalUnread > 0) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    }
                 )
             }
         }
@@ -217,5 +280,41 @@ fun ReplyTrackerPanel(
                 modifier = Modifier.fillMaxSize()
             )
         }
+    }
+}
+
+/**
+ * Строка состояния под списком: когда прошла последняя проверка и чем она кончилась.
+ * Задача — отвечать на вопрос «уведомления вообще проверяются?» без гадания.
+ */
+private fun pollStatusText(lastPoll: PollResult?, isPolling: Boolean): String {
+    if (isPolling) return "Проверяю ответы…"
+    val poll = lastPoll ?: return "Фоновая проверка ещё не проходила"
+    if (poll.allFailed) return "Не удалось проверить треды — нет сети?"
+
+    return buildString {
+        append("Проверено тредов: ")
+        append(poll.checked)
+        if (poll.failed > 0) {
+            append(", не удалось: ")
+            append(poll.failed)
+        }
+        append(" · ")
+        append(formatPollAge(poll.at))
+    }
+}
+
+/**
+ * Возраст проверки словами. Часы намеренно не печатаем: форматирование времени
+ * в commonMain требует платформенных API, а «минуту назад» и понятнее, и честнее —
+ * оно сразу показывает, что опрос идёт с интервалом в минуту.
+ */
+private fun formatPollAge(atMillis: Long): String {
+    val ageMs = (System.currentTimeMillis() - atMillis).coerceAtLeast(0)
+    val seconds = ageMs / 1000
+    return when {
+        seconds < 45 -> "только что"
+        seconds < 90 -> "минуту назад"
+        else -> "${(seconds / 60).coerceAtLeast(1)} мин назад"
     }
 }

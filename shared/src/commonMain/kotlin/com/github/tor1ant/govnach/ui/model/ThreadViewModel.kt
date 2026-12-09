@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.github.tor1ant.govnach.client.Client
 import com.github.tor1ant.govnach.client.EmojiCaptcha
 import com.github.tor1ant.govnach.client.PostingDraft
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -165,5 +166,56 @@ class ThreadViewModel(
 
     fun consumePostResult() {
         _uiState.value = _uiState.value.copy(postError = null, postedNum = null)
+    }
+
+    /**
+     * Опрос треда: тихо перечитывает посты, пока экран открыт, и отдаёт наружу
+     * номера появившихся ответов на мои посты.
+     *
+     * [mine] и [myPosts] — лямбды, а не готовые наборы: набор моих постов растёт
+     * посреди сессии (я отвечаю в открытом треде), и опрос должен видеть актуальное.
+     * Интервал — [firstDelayMs] на первом опросе (пользователь только что зашёл,
+     * ждать нечего) и [intervalMs] дальше. Ошибки сети не роняют экран: тихая
+     * перезагрузка просто пропускается до следующего тика.
+     */
+    suspend fun pollReplies(
+        mine: () -> Set<Int>,
+        myPosts: () -> Set<Int>,
+        intervalMs: Long = POLL_INTERVAL_MS,
+        firstDelayMs: Long = FIRST_POLL_DELAY_MS,
+        onReplies: suspend (List<ReplyHit>) -> Unit
+    ) {
+        var delayMs = firstDelayMs
+        while (true) {
+            delay(delayMs)
+            delayMs = intervalMs
+
+            val targets = mine()
+            if (targets.isEmpty()) continue
+            if (!refreshSilently()) continue
+
+            val fresh = detectReplies(_uiState.value.posts, targets, myPosts())
+            if (fresh.isNotEmpty()) onReplies(fresh)
+        }
+    }
+
+    /** Тихая перезагрузка без спиннера: список остаётся на экране. true — если удалась. */
+    private suspend fun refreshSilently(): Boolean = try {
+        val posts = client.getThreadPosts(boardId, threadNum)
+        if (posts.isNotEmpty()) {
+            _uiState.value = _uiState.value.copy(posts = posts, isLoading = false, error = null)
+        }
+        true
+    } catch (e: Exception) {
+        client.log().failure("Тред /$boardId/$threadNum", "опрос не удался", e)
+        false
+    }
+
+    companion object {
+        /** Как часто перечитывать тред, пока он открыт. */
+        const val POLL_INTERVAL_MS = 30_000L
+
+        /** Первый опрос — почти сразу: на только что открытом треде ждать нечего. */
+        const val FIRST_POLL_DELAY_MS = 1_500L
     }
 }

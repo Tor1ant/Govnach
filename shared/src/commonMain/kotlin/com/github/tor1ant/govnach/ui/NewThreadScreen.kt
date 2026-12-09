@@ -46,7 +46,16 @@ fun NewThreadScreen(
                 val subject = uiState.createdSubject
 
                 snackbarHostState.showSnackbar("Тред создан: № $threadNum")
-                replyTracker.record(board = board, threadNum = threadNum ?: return@LaunchedEffect, subject = subject.orEmpty())
+                if (threadNum != null) {
+                    // В новом треде ОП-пост и есть мой пост: его номер = номер треда.
+                    // Без этого ответы на свой ОП не подсвечивались бы до первого ответа.
+                    replyTracker.recordPost(
+                        board = board,
+                        threadNum = threadNum,
+                        postNum = threadNum,
+                        subject = subject.orEmpty()
+                    )
+                }
                 comment = ""
                 viewModel.consumePostResult()
 
