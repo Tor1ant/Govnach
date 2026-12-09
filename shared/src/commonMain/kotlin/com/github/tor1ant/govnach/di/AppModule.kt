@@ -13,6 +13,8 @@ import com.github.tor1ant.govnach.ui.media.MediaUrlResolver
 import com.github.tor1ant.govnach.ui.media.platformMediaOpener
 import com.github.tor1ant.govnach.ui.model.HomeViewModel
 import com.github.tor1ant.govnach.ui.model.ReplyTracker
+import com.github.tor1ant.govnach.ui.model.ReplyWatcher
+import com.github.tor1ant.govnach.ui.notify.platformNotifier
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -96,4 +98,8 @@ val appModule = module {
     single { Client(get(), get(), get()) }
     single { HomeViewModel(client = get()) }
     single { ReplyTracker() }
+
+    // Фоновый наблюдатель за отслеживаемыми тредами и системные уведомления ОС.
+    single { platformNotifier() }
+    single { ReplyWatcher(client = get(), tracker = get(), notifier = get()) }
 }

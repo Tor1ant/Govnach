@@ -42,6 +42,8 @@ kotlin {
             implementation(libs.koin.android)
             // rememberLauncherForActivityResult: системный пикер файлов (SAF) для вложений поста.
             implementation(libs.androidx.activity.compose)
+            // NotificationCompat и ContextCompat: системные уведомления о новых ответах.
+            implementation(libs.androidx.core.ktx)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)

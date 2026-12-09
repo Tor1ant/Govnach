@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,8 +36,12 @@ import com.github.tor1ant.govnach.ui.media.kind
 import com.github.tor1ant.govnach.ui.media.mediaPlatformContext
 import com.github.tor1ant.govnach.ui.model.ThreadViewModel
 import com.github.tor1ant.govnach.ui.model.ReplyTracker
+import com.github.tor1ant.govnach.ui.model.detectReplies
+import com.github.tor1ant.govnach.ui.model.repliesMessage
+import com.github.tor1ant.govnach.ui.model.unseenReplies
 import com.github.tor1ant.govnach.ui.util.htmlToPlainText
 import com.github.tor1ant.govnach.client.Client
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.openapitools.client.models.Board
 import org.openapitools.client.models.FileModel
@@ -68,12 +73,93 @@ fun ThreadScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     // Позиция ленты: кнопки прокрутки справа листают именно её, а не всю страницу.
     val listState = rememberLazyListState()
+    // Шорткат в шапке листает ленту — ему нужна своя область жизни корутины.
+    val scope = rememberCoroutineScope()
+    // Какой якорь показать следующим: повторный клик ведёт к следующему своему посту.
+    var anchorIndex by remember(boardId, threadNum) { mutableStateOf(0) }
 
     var comment by remember(boardId, threadNum) { mutableStateOf("") }
     val commentFocus = remember { FocusRequester() }
     // Композер скрыт, пока его не откроют: он занимал нижнюю треть экрана и закрывал ленту.
     // Открывают его кнопка «ответить в тред» в шапке или клик по номеру поста.
     var composerOpen by remember(boardId, threadNum) { mutableStateOf(false) }
+
+    // Мои посты в этом треде: ответы на них подсвечиваются и считаются ответами мне.
+    val trackedThreads by replyTracker.threads.collectAsState()
+    val trackedThread = trackedThreads.firstOrNull { it.board.id == boardId && it.threadNum == threadNum }
+    val myPostNums = remember(trackedThread) { trackedThread?.postNums.orEmpty().toSet() }
+
+    // Прочитанные посты: всё, что уже показано пользователю или было в треде до моего поста.
+    // Без этого первый же опрос объявил бы новыми все старые ответы.
+    val seenNums = remember(trackedThread) { trackedThread?.seenNums.orEmpty().toSet() }
+
+    // Опрос живёт долго, а его лямбда захватывает значения один раз — поэтому читаем
+    // актуальные наборы из rememberUpdatedState, иначе новый мой пост не подхватится.
+    val myPostNumsState = rememberUpdatedState(myPostNums)
+    val seenNumsState = rememberUpdatedState(seenNums)
+
+    // Ответы, на которые уже уведомили в этой сессии экрана: чтобы не повторяться между опросами.
+    var notifiedNums by remember(boardId, threadNum) { mutableStateOf<Set<Int>>(emptySet()) }
+
+    val replies = remember(uiState.posts, myPostNums) {
+        detectReplies(uiState.posts, mine = myPostNums, myPosts = myPostNums)
+    }
+    val replyNums = remember(replies) { replies.map { it.replyNum }.toSet() }
+
+    // Ответы на мои ответы: мои посты, на которые кто-то (в том числе я сам) ответил.
+    // Отдельный набор нужен для шортката — «покажи, что мне ответили на мои же реплики».
+    val myPostSet = remember(myPostNums) { myPostNums }
+    val repliesToMyReplies = remember(uiState.posts, myPostSet) {
+        // Цепочка второго уровня: пост отвечает на пост, который сам является ответом мне.
+        val myReplyNums = replies.map { it.replyNum }.toSet() - myPostSet
+        val targets = myReplyNums + myPostSet
+        detectReplies(uiState.posts, mine = targets, myPosts = myPostSet)
+            .filter { hit -> hit.targetNum in myReplyNums || hit.replyNum in myReplyNums }
+    }
+    // Куда ведёт кнопка «моё» в шапке: сначала ответы мне (включая ответы на мои
+    // реплики), а если их нет — мои собственные посты. Раньше при отсутствии чужих
+    // ответов кнопка просто исчезала, и найти себя в ленте было нечем.
+    val myAnchors = remember(replies, repliesToMyReplies, myPostNums) {
+        val answers = (replies.map { it.replyNum } + repliesToMyReplies.map { it.replyNum })
+            .distinct()
+            .filterNot { it in myPostNums }
+            .sorted()
+
+        if (answers.isNotEmpty()) answers else myPostNums.sorted()
+    }
+
+    // Опрос треда: без него новые ответы просто не появляются на экране.
+    LaunchedEffect(boardId, threadNum) {
+        viewModel.pollReplies(
+            mine = { myPostNumsState.value },
+            myPosts = { myPostNumsState.value }
+        ) { hits ->
+            val fresh = unseenReplies(hits, seenNumsState.value + notifiedNums)
+            if (fresh.isNotEmpty()) {
+                notifiedNums = notifiedNums + fresh.map { it.replyNum }
+                val result = snackbarHostState.showSnackbar(
+                    message = repliesMessage(fresh),
+                    actionLabel = "показать",
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Long
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    scrollToReplies(fresh.map { it.replyNum }, viewModel.uiState.value.posts, listState)
+                }
+            }
+        }
+    }
+
+    // Ответ показан на экране — помечаем прочитанным, чтобы после перезахода не всплыл снова.
+    LaunchedEffect(boardId, threadNum, replyNums) {
+        if (replyNums.isNotEmpty()) replyTracker.markSeen(boardId, threadNum, replyNums)
+    }
+
+    // Открыли тред — всё непрочитанное из фонового опроса прочитано, уведомление снято.
+    // Номер треда в ключе не нужен: достаточно того, что экран этого треда показан.
+    LaunchedEffect(boardId, threadNum) {
+        replyTracker.markAllRead(boardId, threadNum)
+    }
 
     LaunchedEffect(boardId, threadNum) {
         viewModel.loadPosts()
@@ -108,8 +194,23 @@ fun ThreadScreen(
     LaunchedEffect(uiState.postedNum, uiState.postError) {
         when {
             uiState.postedNum != null -> {
-                snackbarHostState.showSnackbar("Ответ опубликован: № ${uiState.postedNum}")
-                replyTracker.record(board = board, threadNum = threadNum, subject = threadSubject)
+                val postedNum = uiState.postedNum!!
+                snackbarHostState.showSnackbar("Ответ опубликован: № $postedNum")
+                // Отвечал ли я на свой же пост: тогда ответ не считается прочитанным,
+                // иначе собственное сообщение терялось молча — ни бейджа, ни уведомления.
+                val repliedToMine = comment
+                    .let { text -> Regex(""">>(\d+)""").findAll(text).mapNotNull { it.groupValues[1].toIntOrNull() } }
+                    .firstOrNull { it in myPostNums } ?: 0
+                // Посты, которые уже были в треде, сразу считаем прочитанными: иначе опрос
+                // объявит «новыми» все ответы, пришедшие до моего поста.
+                replyTracker.recordPost(
+                    board = board,
+                    threadNum = threadNum,
+                    postNum = postedNum,
+                    subject = threadSubject,
+                    existingNums = uiState.posts.map { it.num },
+                    replyToMyPost = repliedToMine
+                )
                 comment = ""
                 viewModel.consumePostResult()
             }
@@ -152,6 +253,30 @@ fun ThreadScreen(
                 },
                 navigationIcon = { BackButton(onClick = onBack) },
                 actions = {
+                    // Шорткат «моё»: ведёт к ответам мне, а если их нет — к моим постам.
+                    // Повторные нажатия листают по кругу, чтобы добраться до каждого
+                    // своего поста/ответа, а не застрять на первом.
+                    if (myAnchors.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    val target = myAnchors[anchorIndex % myAnchors.size]
+                                    anchorIndex = (anchorIndex + 1) % myAnchors.size
+                                    scrollToReplies(listOf(target), uiState.posts, listState)
+                                }
+                            }
+                        ) {
+                            Text(
+                                // «↩ 2» — есть ответы; «★ 1» — ответов нет, но есть мои посты.
+                                text = if (myAnchors.any { it !in myPostNums }) {
+                                    "↩ ${myAnchors.size}"
+                                } else {
+                                    "★ ${myAnchors.size}"
+                                },
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
                     // Композер скрыт по умолчанию, поэтому открыть его без ответа на конкретный пост
                     // можно только отсюда. Пока треда нет (или он закрыт) — не зовём впустую.
                     if (canReply && !composerOpen) {
@@ -196,6 +321,7 @@ fun ThreadScreen(
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     items(uiState.posts, key = { it.num }) { post ->
+                                        val isReplyToTracked = post.num in replyNums
                                         PostCard(
                                             post = post,
                                             onImageClick = { viewingFile = it },
@@ -212,7 +338,9 @@ fun ThreadScreen(
                                                 { replyTo(post.num) }
                                             } else {
                                                 null
-                                            }
+                                            },
+                                            isReplyToTrackedPost = isReplyToTracked,
+                                            isMyPost = post.num in myPostNums
                                         )
                                     }
                                 }
@@ -287,6 +415,21 @@ private fun appendCrosspost(comment: String, postNum: Int): String {
     return if (comment.contains(reference.removeSuffix(" "))) comment else comment + reference
 }
 
+/**
+ * Пролистать ленту к ответу на мой пост — по кнопке «показать» в уведомлении.
+ * Индекс берём по текущему списку постов, а не по ключу в ленте: пост мог ещё
+ * не отрисоваться, и тогда ключа в [LazyListState] просто нет.
+ */
+private suspend fun scrollToReplies(
+    replyNums: List<Int>,
+    posts: List<Post>,
+    listState: LazyListState
+) {
+    val target = replyNums.minOrNull() ?: return
+    val index = posts.indexOfFirst { it.num == target }
+    if (index >= 0) listState.animateScrollToItem(index)
+}
+
 /** Страница треда на дваче: на неё уходит «открыть в браузере» из окна просмотра. */
 private fun threadPageUrl(boardId: String, threadNum: Int): String =
     "https://2ch.hk/$boardId/res/$threadNum.html"
@@ -297,28 +440,38 @@ fun PostCard(
     onImageClick: (FileModel) -> Unit = {},
     onVideoClick: (FileModel) -> Unit = {},
     onExternalClick: (FileModel) -> Unit = {},
-    onReplyTo: (() -> Unit)? = null
+    onReplyTo: (() -> Unit)? = null,
+    isReplyToTrackedPost: Boolean = false,
+    /** Это мой собственный пост: выделяем фоном, чтобы находить себя в ленте. */
+    isMyPost: Boolean = false
 ) {
     val isOp = post.parent == 0
     val comment = post.comment.htmlToPlainText()
+
+    // Приоритет: ответ мне (важнее всего) → мой пост → ОП → обычный пост.
+    val containerColor = when {
+        isReplyToTrackedPost -> MaterialTheme.colorScheme.secondaryContainer
+        isMyPost -> MaterialTheme.colorScheme.primaryContainer
+        isOp -> MaterialTheme.colorScheme.surfaceContainerLow
+        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+
+    val border = when {
+        isReplyToTrackedPost -> BorderStroke(2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f))
+        isMyPost -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+        isOp -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
-            containerColor = if (isOp) {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLowest
-            },
+            containerColor = containerColor,
             contentColor = MaterialTheme.colorScheme.onSurface
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = if (isOp) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        }
+        border = border
     ) {
         Column(
             modifier = Modifier
@@ -372,6 +525,26 @@ fun PostCard(
                         Text(
                             text = " 🔒",
                             style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+
+                    // Подпись, чтобы подсветка читалась однозначно, а не как «просто цвет».
+                    if (isReplyToTrackedPost) {
+                        Text(
+                            text = "↩ ответ на ваш пост",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    } else if (isMyPost) {
+                        // Мой пост в общем списке иначе не отличить от чужих.
+                        Text(
+                            text = "★ ваш пост",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 8.dp)
                         )
                     }
                 }
