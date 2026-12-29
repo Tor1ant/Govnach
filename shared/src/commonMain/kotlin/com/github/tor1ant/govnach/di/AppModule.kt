@@ -1,5 +1,7 @@
 package com.github.tor1ant.govnach.di
 
+import com.github.tor1ant.govnach.archive.ThreadArchiver
+import com.github.tor1ant.govnach.archive.platformThreadArchiveStore
 import com.github.tor1ant.govnach.client.AccessStore
 import com.github.tor1ant.govnach.client.AppLog
 import com.github.tor1ant.govnach.client.Client
@@ -98,6 +100,9 @@ val appModule = module {
     // сама решает, как положить файл в системные «Загрузки».
     single { platformMediaDownloadSaver() }
     single { MediaDownloader(http = get(), saver = get()) }
+    // Архивы тредов: один архиватор на приложение, качает медиа тем же клиентом с ключом доступа.
+    single { platformThreadArchiveStore() }
+    single { ThreadArchiver(http = get(), store = get()) }
     single { platformMediaOpener() }
     // Один журнал на всё приложение: клиент пишет в него, консоль его показывает.
     single { AppLog() }

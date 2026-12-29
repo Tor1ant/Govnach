@@ -17,6 +17,7 @@ import com.github.tor1ant.govnach.ui.model.filterCategories
 import com.github.tor1ant.govnach.ui.model.filteredBoards
 import com.github.tor1ant.govnach.ui.search.AppSearchBar
 import com.github.tor1ant.govnach.ui.search.ConsoleActionButton
+import com.github.tor1ant.govnach.ui.search.SavedThreadsActionButton
 import com.github.tor1ant.govnach.ui.search.SearchActionButton
 import com.github.tor1ant.govnach.ui.search.searchBoards
 import com.github.tor1ant.govnach.ui.search.searchTerms
@@ -33,7 +34,8 @@ import org.openapitools.client.models.Board
 @Composable
 fun HomeScreen(
     onBoardClick: (Board) -> Unit = {},
-    onConsoleClick: () -> Unit = {}
+    onConsoleClick: () -> Unit = {},
+    onSavedThreadsClick: () -> Unit = {}
 ) {
     val viewModel: HomeViewModel = koinInject()
     val uiState by viewModel.uiState.collectAsState()
@@ -75,6 +77,7 @@ fun HomeScreen(
                     title = { HomeTopBarTitle() },
                     actions = {
                         ConsoleActionButton(onClick = onConsoleClick)
+                        SavedThreadsActionButton(onClick = onSavedThreadsClick)
                         SearchActionButton(onClick = { searching = true })
                     }
                 )

@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
@@ -138,6 +140,74 @@ fun SearchActionButton(onClick: () -> Unit) {
 fun ConsoleActionButton(onClick: () -> Unit) {
     IconButton(onClick = onClick) {
         ConsoleGlyph(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * Кнопка сохранённых тредов для шапки главной: компактная иконка архива.
+ * Стоит между консолью и поиском, как остальные действия шапки.
+ */
+@Composable
+fun SavedThreadsActionButton(onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = "посмотреть сохранённый тред" }
+    ) {
+        ArchiveGlyph(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Значок архива: коробка с крышкой и прорезью — «сохранённые треды». */
+@Composable
+internal fun ArchiveGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(18.dp)) {
+        val stroke = size.minDimension * 0.1f
+        val left = size.width * 0.16f
+        val right = size.width * 0.84f
+        val lidTop = size.height * 0.14f
+        val lidBottom = size.height * 0.34f
+        val bodyLeft = size.width * 0.22f
+        val bodyRight = size.width * 0.78f
+        val bodyBottom = size.height * 0.86f
+
+        // Крышка архива.
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(left, lidTop),
+            size = androidx.compose.ui.geometry.Size(right - left, lidBottom - lidTop),
+            cornerRadius = CornerRadius(size.minDimension * 0.05f),
+            style = Stroke(stroke)
+        )
+        // Корпус: боковые стенки и дно.
+        drawLine(
+            color = color,
+            start = Offset(bodyLeft, lidBottom),
+            end = Offset(bodyLeft, bodyBottom),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(bodyRight, lidBottom),
+            end = Offset(bodyRight, bodyBottom),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(bodyLeft, bodyBottom),
+            end = Offset(bodyRight, bodyBottom),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        // Прорезь на крышке.
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.4f, size.height * 0.24f),
+            end = Offset(size.width * 0.6f, size.height * 0.24f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
     }
 }
 

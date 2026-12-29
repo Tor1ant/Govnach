@@ -5,6 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import java.io.File
+import java.net.URI
 
 /**
  * Android-реализация открытия медиа вне приложения: у платформы нет окон ОС, поэтому
@@ -12,7 +15,12 @@ import androidx.compose.ui.platform.LocalContext
  */
 class AndroidMediaOpener : PlatformMediaOpener {
     override fun open(context: PlatformUiContext, url: String): Boolean = try {
-        startViewIntent(context.value as Context, url)
+        val ctx = context.value as Context
+        if (url.startsWith("file:")) {
+            startLocalFileIntent(ctx, File(URI(url)))
+        } else {
+            startViewIntent(ctx, url)
+        }
         true
     } catch (e: Exception) {
         false
@@ -31,4 +39,18 @@ actual fun MediaViewerHost(request: MediaViewerRequest?, onClosed: () -> Unit): 
 
 private fun startViewIntent(context: Context, url: String) {
     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+}
+
+/**
+ * Локальный файл архива нельзя отдавать как file:// — Android 7+ роняет приложение
+ * с FileUriExposedException. Отдаём content:// через FileProvider и выдаём
+ * получателю право чтения.
+ */
+private fun startLocalFileIntent(context: Context, file: File) {
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, downloadMimeType(file.name))
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
 }

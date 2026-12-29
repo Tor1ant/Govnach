@@ -9,8 +9,21 @@ import org.openapitools.client.models.FileModel
 object MediaPaths {
     const val BASE_URL = "https://2ch.hk"
 
-    fun src(file: FileModel): String = BASE_URL + file.path
-    fun thumbnail(file: FileModel): String = (file.thumbnail.ifEmpty { null } ?: file.path).let { BASE_URL + it }
+    fun src(file: FileModel): String = resolve(file.path)
+
+    fun thumbnail(file: FileModel): String = resolve(file.thumbnail.ifEmpty { null } ?: file.path)
+
+    /**
+     * Адрес медиа: относительный путь двача получает [BASE_URL], а готовые адреса
+     * (http/https и локальные file:/content: из сохранённого архива) остаются как есть.
+     */
+    fun resolve(path: String): String = when {
+        path.isBlank() -> ""
+        path.startsWith("http://") || path.startsWith("https://") ||
+            path.startsWith("file:") || path.startsWith("content:") -> path
+
+        else -> BASE_URL + path
+    }
 }
 
 enum class FileKind {
