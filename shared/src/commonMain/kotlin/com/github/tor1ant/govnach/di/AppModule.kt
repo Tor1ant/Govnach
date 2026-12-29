@@ -7,9 +7,11 @@ import com.github.tor1ant.govnach.client.PreferencesAccessStore
 import com.github.tor1ant.govnach.client.ServerAccessCookies
 import com.github.tor1ant.govnach.client.ServerAccessState
 import com.github.tor1ant.govnach.client.serverAccessPlugin
+import com.github.tor1ant.govnach.ui.media.MediaDownloader
 import com.github.tor1ant.govnach.ui.media.MediaImageLoader
 import com.github.tor1ant.govnach.ui.media.MediaSourceResolver
 import com.github.tor1ant.govnach.ui.media.MediaUrlResolver
+import com.github.tor1ant.govnach.ui.media.platformMediaDownloadSaver
 import com.github.tor1ant.govnach.ui.media.platformMediaOpener
 import com.github.tor1ant.govnach.ui.model.HomeViewModel
 import com.github.tor1ant.govnach.ui.model.ReplyTracker
@@ -92,6 +94,10 @@ val appModule = module {
     single { MediaImageLoader(get()) }
     single { MediaUrlResolver(get()) }
     single { MediaSourceResolver(http = get(), anonymous = get(named("anonymous"))) }
+    // Скачивание исходников идёт тем же клиентом с ключом доступа, а платформа
+    // сама решает, как положить файл в системные «Загрузки».
+    single { platformMediaDownloadSaver() }
+    single { MediaDownloader(http = get(), saver = get()) }
     single { platformMediaOpener() }
     // Один журнал на всё приложение: клиент пишет в него, консоль его показывает.
     single { AppLog() }
