@@ -75,6 +75,24 @@ This is a Kotlin Multiplatform project targeting Android, Desktop (JVM).
 (AppModule) и декодирует в `ImageBitmap`, битмапы держит в LRU-кэше. Пути к файлам собирает
 `MediaPaths` из `FileModel.path`/`thumbnail` — они относительные, base совпадает с `ApiClient.BASE_URL`.
 
+Скачивание исходников: в просмотрщике есть маленькая кнопка-значок для фото, видео и стикеров.
+Она сохраняет исходный `FileModel.path` (не превью) потоково через тот же авторизованный
+Ktor-клиент, поэтому работает и в закрытых разделах.
+
+- **desktop** — пишет в системную папку «Загрузки» (в Linux учитывает `XDG_DOWNLOAD_DIR`).
+  Файл сначала идёт во временный `.part` в той же папке, затем атомарно занимает свободное
+  имя; существующие файлы не перетираются, при ошибке/закрытии окна временный файл удаляется.
+- **Android 10+** — вставка в `MediaStore.Downloads` с `IS_PENDING`, после успешного
+  завершения флаг снимается; разрешение на память не нужно.
+- **Android 7–9** — запись в публичную `Download`; `WRITE_EXTERNAL_STORAGE` объявлен только
+  до API 28 и запрашивается при первом скачивании.
+
+Логика общая ([MediaDownload.kt](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/ui/media/MediaDownload.kt)),
+UI с индикатором загрузки и сообщениями — [MediaDownloadButton.kt](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/ui/media/MediaDownloadButton.kt),
+платформенные приёмники — `MediaDownload.android.kt` и `MediaDownload.desktopApp.kt`. Имя файла
+очищается от пути и запрещённых символов, совпадения получают ` (1)`, ` (2)`, MIME определяется
+по расширению. После сохранения сообщение с именем файла показывается пять секунд.
+
 ### Отправка ответов
 
 Композер общий для ответа в тред и для создания треда:
@@ -206,6 +224,8 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
   настройкам доски ([PostingValidationTest](shared/src/desktopAppTest/kotlin/com/github/tor1ant/govnach/PostingValidationTest.kt)).
   Логика кнопок прокрутки треда проверяется без Compose —
   [ThreadScrollTest](shared/src/commonTest/kotlin/com/github/tor1ant/govnach/ui/ThreadScrollTest.kt).
+  Скачивание медиа (свободные имена, защита от path traversal, ошибки/обрыв/отмена загрузки) —
+  [MediaDownloadTest](shared/src/desktopAppTest/kotlin/com/github/tor1ant/govnach/MediaDownloadTest.kt).
 - Прогон по реальному апи двача (обращается в сеть, по умолчанию пропускается):
   `GOVNACH_API_TEST=1 ./gradlew :shared:desktopAppTest`
 - Живая проверка взрослых досок — список, треды, посты и выдача emoji капчи, без постинга:

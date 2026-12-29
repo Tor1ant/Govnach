@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -68,6 +69,13 @@ fun MediaViewerContent(
                 onNaturalSize = onNaturalSize
             )
         }
+
+        MediaDownloadButton(
+            file = file,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+        )
     }
 }
 
@@ -221,4 +229,3 @@ private fun clampPan(pan: Offset, fitted: androidx.compose.ui.geometry.Size, sca
     val maxY = (fitted.height * (scale - 1f) / 2f).coerceAtLeast(0f)
     return Offset(pan.x.coerceIn(-maxX, maxX), pan.y.coerceIn(-maxY, maxY))
 }
-

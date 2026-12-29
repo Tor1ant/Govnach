@@ -5,6 +5,11 @@
     <!-- Android 13+: без этого разрешения уведомления об ответах в тредах не показываются.
          Приложение спрашивает его при первом запуске, а без разрешения просто молчит. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Android 7–9: запись в общую папку «Загрузки» требует разрешения. На Android 10+
+         файлы сохраняются через MediaStore и это разрешение не запрашивается. -->
+    <uses-permission
+            android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+            android:maxSdkVersion="28"/>
 
     <application
             android:allowBackup="true"
