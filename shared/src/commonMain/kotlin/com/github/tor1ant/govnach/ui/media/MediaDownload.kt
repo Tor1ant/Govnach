@@ -221,6 +221,7 @@ internal fun downloadMimeType(fileName: String): String =
         "webm" -> "video/webm"
         "mp3" -> "audio/mpeg"
         "ogg" -> "audio/ogg"
+        "html", "htm" -> "text/html"
         else -> "application/octet-stream"
     }
 

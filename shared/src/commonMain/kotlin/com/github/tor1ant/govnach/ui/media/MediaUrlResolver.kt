@@ -19,7 +19,8 @@ class MediaUrlResolver(
     private val cache = HashMap<String, String>()
 
     suspend fun resolve(url: String): String {
-        if (url.isEmpty()) return url
+        // Локальные адреса и всё, что не http, разрешать не нужно.
+        if (url.isEmpty() || !url.startsWith("http")) return url
         mutex.withLock { cache[url] }?.let { return it }
 
         val resolved = try {

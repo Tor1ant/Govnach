@@ -44,8 +44,4 @@ expect fun MediaViewerHost(request: MediaViewerRequest?, onClosed: () -> Unit = 
 data class MediaViewerRequest(val file: FileModel, val pageUrl: String = "")
 
 /** Абсолютный адрес файла: метаданные поста иногда дают относительный путь. */
-fun FileModel.absoluteUrl(): String = when {
-    path.isEmpty() -> ""
-    path.startsWith("http://") || path.startsWith("https://") -> path
-    else -> MediaPaths.BASE_URL + path
-}
+fun FileModel.absoluteUrl(): String = MediaPaths.resolve(path)

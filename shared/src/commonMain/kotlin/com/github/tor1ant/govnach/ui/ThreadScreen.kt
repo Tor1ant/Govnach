@@ -34,7 +34,9 @@ import com.github.tor1ant.govnach.ui.media.PlatformMediaOpener
 import com.github.tor1ant.govnach.ui.media.formatSizeKb
 import com.github.tor1ant.govnach.ui.media.kind
 import com.github.tor1ant.govnach.ui.media.mediaPlatformContext
+import com.github.tor1ant.govnach.archive.ThreadArchiver
 import com.github.tor1ant.govnach.ui.model.ThreadViewModel
+import com.github.tor1ant.govnach.ui.model.ThreadArchiveState
 import com.github.tor1ant.govnach.ui.model.ReplyTracker
 import com.github.tor1ant.govnach.ui.model.detectReplies
 import com.github.tor1ant.govnach.ui.model.repliesMessage
@@ -67,8 +69,11 @@ fun ThreadScreen(
     val mediaOpener: PlatformMediaOpener = koinInject()
     val mediaContext = mediaPlatformContext
     val client: Client = koinInject()
+    val archiver: ThreadArchiver = koinInject()
     val replyTracker: ReplyTracker = koinInject()
-    val viewModel = remember(boardId, threadNum) { ThreadViewModel(client, boardId = boardId, threadNum = threadNum) }
+    val viewModel = remember(boardId, threadNum) {
+        ThreadViewModel(client, archiver, boardId = boardId, threadNum = threadNum)
+    }
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     // Позиция ленты: кнопки прокрутки справа листают именно её, а не всю страницу.
@@ -222,6 +227,32 @@ fun ThreadScreen(
         }
     }
 
+    // Итог сохранения архива: снэкбар говорит, куда лёг файл и все ли вложения скачались.
+    LaunchedEffect(uiState.archiveState) {
+        when (val archiveState = uiState.archiveState) {
+            is ThreadArchiveState.Saved -> {
+                val result = archiveState.result
+                val message = buildString {
+                    append("Тред сохранён: ")
+                    append(result.fileName)
+                    if (result.failedFiles > 0) {
+                        append(" · не скачано файлов: ")
+                        append(result.failedFiles)
+                    }
+                }
+                snackbarHostState.showSnackbar(message)
+                viewModel.consumeArchiveResult()
+            }
+
+            is ThreadArchiveState.Failed -> {
+                snackbarHostState.showSnackbar(archiveState.message)
+                viewModel.consumeArchiveResult()
+            }
+
+            else -> Unit
+        }
+    }
+
     // Открыть композер из шапки — и сразу поставить в него фокус.
     fun openComposer() {
         if (canReply) composerOpen = true
@@ -282,6 +313,36 @@ fun ThreadScreen(
                     if (canReply && !composerOpen) {
                         TextButton(onClick = { openComposer() }) {
                             Text("ответить в тред", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    // Сохранение всего треда в архив — рядом с кнопкой ответа.
+                    val archiveState = uiState.archiveState
+                    TextButton(
+                        onClick = {
+                            viewModel.saveThread(
+                                boardName = board.name,
+                                threadSubject = threadSubject.ifEmpty { board.name }
+                            )
+                        },
+                        enabled = archiveState !is ThreadArchiveState.Saving &&
+                            !uiState.isLoading && uiState.posts.isNotEmpty()
+                    ) {
+                        if (archiveState is ThreadArchiveState.Saving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (archiveState.totalFiles > 0) {
+                                    "${archiveState.downloadedFiles}/${archiveState.totalFiles}"
+                                } else {
+                                    "…"
+                                },
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        } else {
+                            Text("сохранить тред", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -443,7 +504,9 @@ fun PostCard(
     onReplyTo: (() -> Unit)? = null,
     isReplyToTrackedPost: Boolean = false,
     /** Это мой собственный пост: выделяем фоном, чтобы находить себя в ленте. */
-    isMyPost: Boolean = false
+    isMyPost: Boolean = false,
+    /** Индексы файлов, которых нет в сохранённом архиве: вместо превью показываем пометку. */
+    unavailableFiles: Set<Int> = emptySet()
 ) {
     val isOp = post.parent == 0
     val comment = post.comment.htmlToPlainText()
@@ -581,7 +644,8 @@ fun PostCard(
                     files = files,
                     onImageClick = onImageClick,
                     onVideoClick = onVideoClick,
-                    onExternalClick = onExternalClick
+                    onExternalClick = onExternalClick,
+                    unavailableFiles = unavailableFiles
                 )
             }
 
@@ -604,10 +668,19 @@ private fun PostMedia(
     files: List<FileModel>,
     onImageClick: (FileModel) -> Unit,
     onVideoClick: (FileModel) -> Unit,
-    onExternalClick: (FileModel) -> Unit
+    onExternalClick: (FileModel) -> Unit,
+    unavailableFiles: Set<Int> = emptySet()
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        files.forEach { file ->
+        files.forEachIndexed { index, file ->
+            if (index in unavailableFiles) {
+                Text(
+                    text = "📎 ${file.displayname.ifEmpty { file.name }.htmlToPlainText()} — файл не сохранён в архиве",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                return@forEachIndexed
+            }
             when (file.kind()) {
                 FileKind.Image -> {
                     FileThumb(file = file, onClick = { onImageClick(file) })

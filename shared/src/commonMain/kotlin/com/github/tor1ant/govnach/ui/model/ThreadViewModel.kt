@@ -2,13 +2,18 @@ package com.github.tor1ant.govnach.ui.model
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.tor1ant.govnach.archive.ThreadArchiveManifest
+import com.github.tor1ant.govnach.archive.ThreadArchiveSaveResult
+import com.github.tor1ant.govnach.archive.ThreadArchiver
 import com.github.tor1ant.govnach.client.Client
 import com.github.tor1ant.govnach.client.EmojiCaptcha
 import com.github.tor1ant.govnach.client.PostingDraft
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.openapitools.client.models.Post
 
@@ -24,14 +29,28 @@ data class ThreadUiState(
     val isCaptchaBusy: Boolean = false,
     val captchaError: String? = null,
     /** Сколько emoji уже выбрано в текущей капче. */
-    val captchaPicks: Int = 0
+    val captchaPicks: Int = 0,
+    /** Состояние сохранения треда в архив: кнопка «сохранить тред». */
+    val archiveState: ThreadArchiveState = ThreadArchiveState.Idle
 )
+
+/** Что происходит с архивом треда. */
+sealed interface ThreadArchiveState {
+    data object Idle : ThreadArchiveState
+
+    data class Saving(val downloadedFiles: Int = 0, val totalFiles: Int = 0) : ThreadArchiveState
+
+    data class Saved(val result: ThreadArchiveSaveResult.Saved) : ThreadArchiveState
+
+    data class Failed(val message: String) : ThreadArchiveState
+}
 
 /**
  * Постовый список одного треда. Создаётся на весь экран треда.
  */
 class ThreadViewModel(
     private val client: Client,
+    private val archiver: ThreadArchiver,
     private val boardId: String,
     private val threadNum: Int
 ) : ViewModel() {
@@ -166,6 +185,73 @@ class ThreadViewModel(
 
     fun consumePostResult() {
         _uiState.value = _uiState.value.copy(postError = null, postedNum = null)
+    }
+
+    /**
+     * Сохранить весь тред в архив: посты, исходники и превью. Перед сборкой
+     * перечитываем тред, чтобы в архив попали и ответы, пришедшие за время просмотра.
+     */
+    fun saveThread(boardName: String = "", threadSubject: String = "") {
+        if (_uiState.value.archiveState is ThreadArchiveState.Saving) return
+        _uiState.value = _uiState.value.copy(archiveState = ThreadArchiveState.Saving())
+
+        viewModelScope.launch {
+            try {
+                val fresh = try {
+                    client.getThreadPosts(boardId, threadNum)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                val posts = fresh?.takeIf { it.isNotEmpty() } ?: _uiState.value.posts
+                if (posts.isEmpty()) {
+                    _uiState.value = _uiState.value.copy(
+                        archiveState = ThreadArchiveState.Failed("Тред пуст: сохранять нечего")
+                    )
+                    return@launch
+                }
+
+                val manifest = ThreadArchiveManifest(
+                    boardId = boardId,
+                    boardName = boardName,
+                    threadNum = threadNum,
+                    threadSubject = threadSubject,
+                    savedAtMillis = System.currentTimeMillis(),
+                    posts = posts
+                )
+                val result = archiver.saveThread(manifest) { downloaded, total ->
+                    // Прогресс приходит из IO-потока архиватора: update атомарен и
+                    // не теряет параллельные обновления опроса треда.
+                    _uiState.update {
+                        it.copy(archiveState = ThreadArchiveState.Saving(downloaded, total))
+                    }
+                }
+                _uiState.value = _uiState.value.copy(
+                    archiveState = when (result) {
+                        is ThreadArchiveSaveResult.Saved -> ThreadArchiveState.Saved(result)
+                        is ThreadArchiveSaveResult.Failed -> ThreadArchiveState.Failed(result.message)
+                    }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    archiveState = ThreadArchiveState.Failed(e.message ?: "Не удалось сохранить тред")
+                )
+                client.log().failure("Тред /$boardId/$threadNum", "не удалось сохранить архив", e)
+            }
+        }
+    }
+
+    /** Итог сохранения показан снэкбаром — возвращаем кнопку в исходное состояние. */
+    fun consumeArchiveResult() {
+        when (_uiState.value.archiveState) {
+            is ThreadArchiveState.Saved, is ThreadArchiveState.Failed ->
+                _uiState.value = _uiState.value.copy(archiveState = ThreadArchiveState.Idle)
+
+            else -> Unit
+        }
     }
 
     /**

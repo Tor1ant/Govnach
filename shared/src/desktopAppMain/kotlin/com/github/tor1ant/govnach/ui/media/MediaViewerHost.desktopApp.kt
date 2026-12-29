@@ -21,6 +21,8 @@ import org.openapitools.client.models.FileModel
 import java.awt.Dimension
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.io.File
+import java.net.URI
 import kotlin.math.roundToInt
 
 actual fun platformMediaOpener(): PlatformMediaOpener = DesktopMediaOpener()
@@ -34,7 +36,8 @@ actual val mediaPlatformContext: PlatformUiContext
  * музыка и прочие файлы — системному обработчику.
  */
 class DesktopMediaOpener : PlatformMediaOpener {
-    override fun open(context: PlatformUiContext, url: String): Boolean = openExternal(url)
+    override fun open(context: PlatformUiContext, url: String): Boolean =
+        if (url.startsWith("file:")) openLocalFile(url) else openExternal(url)
 
     override fun openFile(
         context: PlatformUiContext,
@@ -44,10 +47,19 @@ class DesktopMediaOpener : PlatformMediaOpener {
     ): Boolean = when (file.kind()) {
         // Встроенное окно уже показывает файл — браузер поверх него только мешал бы.
         FileKind.Image, FileKind.Video, FileKind.Sticker -> true
-        FileKind.Audio, FileKind.Other -> openExternal(url) || openExternal(pageUrl)
+        FileKind.Audio, FileKind.Other ->
+            open(context, url) || (pageUrl.isNotBlank() && openExternal(pageUrl))
     }
 
     companion object {
+        /** Файл из архива открывается системным приложением по расширению. */
+        fun openLocalFile(url: String): Boolean = try {
+            java.awt.Desktop.getDesktop().open(File(URI(url)))
+            true
+        } catch (e: Exception) {
+            false
+        }
+
         fun openExternal(url: String): Boolean = try {
             java.awt.Desktop.getDesktop().browse(java.net.URI(url))
             true

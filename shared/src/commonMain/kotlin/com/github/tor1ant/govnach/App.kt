@@ -15,10 +15,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.github.tor1ant.govnach.ui.BoardScreen
+import com.github.tor1ant.govnach.ui.ArchivedThreadScreen
 import com.github.tor1ant.govnach.ui.ConsoleScreen
 import com.github.tor1ant.govnach.ui.HomeScreen
 import com.github.tor1ant.govnach.ui.NewThreadScreen
 import com.github.tor1ant.govnach.ui.ReplyTrackerPanel
+import com.github.tor1ant.govnach.ui.SavedThreadsScreen
 import com.github.tor1ant.govnach.ui.StartupScreen
 import com.github.tor1ant.govnach.ui.ThreadScreen
 import com.github.tor1ant.govnach.ui.model.HomeViewModel
@@ -103,10 +105,21 @@ fun App(
                     when (val route = navigator.currentRoute) {
                         AppRoute.Home -> HomeScreen(
                             onBoardClick = { board -> navigator.openBoard(board) },
-                            onConsoleClick = { navigator.openConsole() }
+                            onConsoleClick = { navigator.openConsole() },
+                            onSavedThreadsClick = { navigator.openSavedThreads() }
                         )
 
                         AppRoute.Console -> ConsoleScreen(onBack = { navigator.back() })
+
+                        AppRoute.SavedThreads -> SavedThreadsScreen(
+                            onOpenArchive = { archivePath -> navigator.openArchivedThread(archivePath) },
+                            onBack = { navigator.back() }
+                        )
+
+                        is AppRoute.ArchivedThread -> ArchivedThreadScreen(
+                            archivePath = route.archivePath,
+                            onBack = { navigator.back() }
+                        )
 
                         is AppRoute.Board -> BoardScreen(
                             board = route.board,

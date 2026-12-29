@@ -25,6 +25,12 @@ sealed interface AppRoute {
         val threadSubject: String = ""
     ) : AppRoute
 
+    /** Список сохранённых архивов тредов из папки архивов. */
+    data object SavedThreads : AppRoute
+
+    /** Просмотр сохранённого архива треда целиком. */
+    data class ArchivedThread(val archivePath: String) : AppRoute
+
     /** Встроенная консоль: журнал запросов и ошибок. */
     data object Console : AppRoute
 }
@@ -62,6 +68,14 @@ class AppNavigator(startRoute: AppRoute = AppRoute.Home) {
 
     fun openThread(board: ApiBoard, threadNum: Int, threadSubject: String = "") {
         push(AppRoute.Thread(board, threadNum, threadSubject))
+    }
+
+    fun openSavedThreads() {
+        if (stack.lastOrNull() !is AppRoute.SavedThreads) push(AppRoute.SavedThreads)
+    }
+
+    fun openArchivedThread(archivePath: String) {
+        push(AppRoute.ArchivedThread(archivePath))
     }
 
     /** Консоль не открывается из консоли: повторное нажатие не плодит экраны. */

@@ -70,12 +70,16 @@ fun MediaViewerContent(
             )
         }
 
-        MediaDownloadButton(
-            file = file,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-        )
+        // Локальный файл из архива уже сохранён: кнопка «скачать» ему не нужна.
+        val isLocalFile = file.path.startsWith("file:") || file.path.startsWith("content:")
+        if (!isLocalFile) {
+            MediaDownloadButton(
+                file = file,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            )
+        }
     }
 }
 

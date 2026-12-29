@@ -8,6 +8,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -50,6 +51,30 @@ class MediaSourceResolverTest {
 
         assertEquals(url, playable, "файл обычной доски играет по своему адресу")
         assertTrue(downloads.isEmpty(), "скачивать нечего: файл доступен как есть")
+    }
+
+    /**
+     * Видео из сохранённого архива приходит как file:-URI. Desktop-бэкенд плеера
+     * проверяет File(uri) и такой адрес не находит, поэтому резолвер обязан
+     * отдать ему обычный путь к распакованному файлу.
+     */
+    @Test
+    fun archivedLocalFileIsPassedToPlayerAsFilesystemPath() {
+        val file = File.createTempFile("govnach-archive-video-", ".mp4").apply { writeBytes(imageBytes) }
+        try {
+            val resolver = MediaSourceResolver(
+                http = HttpClient(authenticatedEngine(mutableListOf())),
+                anonymous = HttpClient(anonymousEngine(locked = false))
+            )
+            val url = file.toURI().toString()
+
+            val playable = runBlocking { resolver.playable(url) }
+
+            assertTrue(url.startsWith("file:"), "архив отдаёт именно file:-адрес: $url")
+            assertEquals(file.absolutePath, playable, "плееру нужен путь, а не file:-URI")
+        } finally {
+            file.delete()
+        }
     }
 
     @Test

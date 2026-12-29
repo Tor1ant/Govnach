@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.URI
 
 /**
  * Откуда брать видео для встроенного плеера.
@@ -50,6 +51,8 @@ class MediaSourceResolver(
      */
     suspend fun playable(url: String): String {
         if (url.isEmpty()) return url
+        // Локальный файл архива и всё, что не http, плееру отдаём обычным путём.
+        if (!url.startsWith("http")) return localFilePlayablePath(url)
         if (!requiresKey(url)) return url
 
         return mutex.withLock {
@@ -117,3 +120,15 @@ class MediaSourceResolver(
         return "${url.hashCode().toUInt().toString(16)}-$base"
     }
 }
+
+/**
+ * Локальный адрес из архива приходит как file:-URI, а нативный плеер desktop
+ * проверяет File(uri) и такой адрес не находит — ему нужен обычный путь.
+ * На Android абсолютный путь тоже понимает media3, поэтому правило общее.
+ */
+internal fun localFilePlayablePath(url: String): String =
+    if (url.startsWith("file:")) {
+        runCatching { File(URI(url)).absolutePath }.getOrDefault(url)
+    } else {
+        url
+    }

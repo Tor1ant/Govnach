@@ -25,6 +25,10 @@ This is a Kotlin Multiplatform project targeting Android, Desktop (JVM).
    тред (`AppNavigator.replaceWithThread`), чтобы «назад» не возвращал в форму создания.
 4. [ThreadScreen](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/ui/ThreadScreen.kt) — посты треда
    от ОП-поста до последнего.
+5. [SavedThreadsScreen](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/ui/SavedThreadsScreen.kt) —
+   архивы тредов из папки архивов; открывается кнопкой «посмотреть сохранённый тред» на главной.
+6. [ArchivedThreadScreen](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/ui/ArchivedThreadScreen.kt) —
+   просмотр сохранённого треда целиком без сети.
 
 Назад — кнопка в `TopAppBar`. На Android back stack ещё подключён к системной кнопке «назад»
 в [MainActivity](androidApp/src/main/kotlin/com/github/tor1ant/govnach/MainActivity.kt), поэтому back
@@ -43,6 +47,43 @@ This is a Kotlin Multiplatform project targeting Android, Desktop (JVM).
 
 Кнопка направления, куда листать уже некуда, гаснет (alpha 0.38) и не ловит нажатия — в начале
 треда это ↑, в конце ↓. Сама стопка скрыта, пока тред помещается в экран целиком.
+
+### Архивация тредов
+
+Тред можно сохранить целиком одной кнопкой «сохранить тред» в шапке треда рядом с «ответить в тред»
+([ThreadScreen](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/ui/ThreadScreen.kt)):
+она собирает zip-архив и кладёт его в папку архивов тредов.
+
+- Архив — обычный zip: `thread.html` — автономная HTML-страница треда для браузера
+  (встроенные стили, относительные ссылки на `media/` и `thumbs/`, экранированный текст
+  и кликабельные кросспосты `>>N`), `thread.json` с манифестом (посты и карта медиа),
+  исходники файлов в `media/` и превью в `thumbs/`. Страницу можно открыть прямо из
+  распакованного архива; на экране архивного треда есть кнопка «🌐 в браузере».
+  Медиа скачивается тем же авторизованным
+  клиентом, что и превью в треде, поэтому в архив попадают и файлы закрытых разделов.
+  Если отдельный файл скачать не удалось, тред всё равно сохраняется, а при просмотре
+  вместо него показывается пометка «файл не сохранён в архиве».
+- Логика — [ThreadArchiver](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/archive/ThreadArchiver.kt),
+  модель и формат — [ThreadArchive.kt](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/archive/ThreadArchive.kt),
+  HTML-страница — [ThreadArchiveHtml.kt](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/archive/ThreadArchiveHtml.kt),
+  платформенные папки — [ThreadArchiveStore.kt](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/archive/ThreadArchiveStore.kt).
+  Пока идёт сохранение, кнопка показывает прогресс по файлам, а снэкбар — имя готового архива.
+- Папка архивов — `Документы/Govnach/Threads` на desktop и внешняя папка приложения
+  `Documents/Threads` на Android; путь виден на экране сохранённых тредов.
+- В шапке главной компактная кнопка-иконка архива (между консолью и поиском; подпись
+  «посмотреть сохранённый тред» — в contentDescription) открывает
+  [SavedThreadsScreen](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/ui/SavedThreadsScreen.kt):
+  список архивов из этой папки с темой, бордой, числом постов, датой и размером.
+  Там же архив можно выбрать в системном проводнике.
+- Клик по архиву открывает [ArchivedThreadScreen](shared/src/commonMain/kotlin/com/github/tor1ant/govnach/ui/ArchivedThreadScreen.kt):
+  те же карточки постов, что и в живом треде, но медиа берётся из распакованного кэша
+  (`file:`-адреса), без сети. Тред только для чтения: ответить или обновить его нельзя.
+  Кнопка «🌐 в браузере» открывает извлечённый `thread.html` системным браузером.
+  Распаковка защищена от zip-slip, а на Android локальные файлы отдаются системным
+  приложениям через FileProvider.
+
+Тесты архивации — [ThreadArchiveTest](shared/src/desktopAppTest/kotlin/com/github/tor1ant/govnach/ThreadArchiveTest.kt):
+сборка zip с медиа, повторное имя архива, недоступный файл, список и открытие без сети.
 
 ### Апи
 
